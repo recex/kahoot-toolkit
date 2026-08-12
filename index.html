@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KAHOOT TOOLKIT // mini-hub</title>
+<meta name="description" content="Suite de ferramentas para Kahoot: flood de lobby, answer bot e scanner de PINs. Painel com entrada de PIN.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<style>
+  :root{
+    --bg:#070b12; --panel:#0d1420; --line:#1b2735;
+    --green:#00ff9c; --purple:#a78bfa; --red:#ff5c7a;
+    --text:#dbe6f4; --dim:#7d8ea3;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    min-height:100vh; overflow-x:hidden;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      linear-gradient(rgba(0,255,156,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,156,.035) 1px, transparent 1px);
+    background-size:44px 44px;
+  }
+  .wrap{position:relative; z-index:1; max-width:1000px; margin:0 auto; padding:48px 20px 80px}
+
+  .hero{text-align:center; margin-bottom:56px}
+  .logo{font-size:52px; line-height:1; margin-bottom:14px; text-shadow:0 0 30px rgba(0,255,156,.5)}
+  h1{
+    font-size:clamp(28px,6vw,46px); letter-spacing:.06em;
+    background:linear-gradient(90deg,var(--green),var(--purple));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    margin-bottom:10px;
+  }
+  .tag{color:var(--dim); font-size:14px; letter-spacing:.15em; text-transform:uppercase}
+  .badges{display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:18px}
+  .badge{border:1px solid var(--line); border-radius:999px; padding:5px 14px;
+         font-size:12px; color:var(--dim); background:var(--panel)}
+  .badge b{color:var(--green); font-weight:600}
+
+  .term{background:#05080d; border:1px solid var(--line); border-radius:12px;
+        margin:34px auto 0; max-width:720px; text-align:left;
+        box-shadow:0 0 60px rgba(0,255,156,.08); overflow:hidden}
+  .term-bar{display:flex; gap:8px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel)}
+  .dot{width:12px; height:12px; border-radius:50%}
+  .dot.r{background:#ff5f56}.dot.y{background:#ffbd2e}.dot.g{background:#27c93f}
+  .term-body{padding:20px 24px; font-size:13px; line-height:1.9; min-height:170px}
+  .term-body .c{color:var(--green)} .term-body .p{color:var(--purple)} .term-body .d{color:var(--dim)}
+
+  .sec{margin-top:64px}
+  .sec h2{font-size:20px; letter-spacing:.08em; color:var(--green); margin-bottom:6px}
+  .sec .sub{color:var(--dim); font-size:13px; margin-bottom:26px}
+
+  .grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:12px;
+        padding:22px; transition:transform .15s ease, border-color .15s ease}
+  .card:hover{transform:translateY(-4px); border-color:rgba(0,255,156,.45)}
+  .card .icon{font-size:28px}
+  .card h3{font-size:16px; margin:10px 0 8px}
+  .card p{font-size:12.5px; color:var(--dim); line-height:1.6; margin-bottom:14px}
+  .card code{display:block; background:#05080d; border:1px solid var(--line); border-radius:8px;
+             padding:10px 12px; font-size:12px; color:var(--green); white-space:nowrap; overflow-x:auto}
+
+  /* ---------- painel de controle ---------- */
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:26px; margin-bottom:14px;
+  }
+  .panel-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:16px}
+  .field label{display:block; font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+               color:var(--dim); margin-bottom:7px}
+  .field input,.field select{
+    width:100%; background:#05080d; border:1px solid var(--line); border-radius:8px;
+    color:var(--text); font-family:inherit; font-size:14px; padding:11px 12px; outline:none;
+    transition:border-color .15s;
+  }
+  .field input:focus,.field select:focus{border-color:var(--green)}
+  .field select option{background:var(--panel)}
+  .panel-actions{display:flex; gap:12px; flex-wrap:wrap; margin-top:22px}
+  .btn{
+    cursor:pointer; font-family:inherit; font-size:13px; letter-spacing:.04em;
+    border-radius:9px; padding:13px 22px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text); transition:all .15s;
+  }
+  .btn:hover{border-color:var(--green); color:var(--green)}
+  .btn.primary{background:var(--green); border-color:var(--green); color:#04120c; font-weight:700}
+  .btn.primary:hover{box-shadow:0 0 24px rgba(0,255,156,.4); color:#04120c}
+  .btn:disabled{opacity:.4; cursor:not-allowed}
+  .cmd-preview{
+    margin-top:18px; background:#05080d; border:1px dashed var(--line); border-radius:10px;
+    padding:14px 16px; font-size:13px; color:var(--green); word-break:break-all; display:none;
+  }
+  .status-line{font-size:12px; color:var(--dim); margin-top:12px; min-height:18px}
+  .status-line b{color:var(--green)}
+  .status-line .warn{color:var(--red)}
+  .log{
+    margin-top:14px; background:#05080d; border:1px solid var(--line); border-radius:10px;
+    height:240px; overflow-y:auto; padding:14px 16px; font-size:12px; line-height:1.9;
+    display:none;
+  }
+  .log .ok{color:var(--green)} .log .err{color:var(--red)} .log .dim{color:var(--dim)}
+  .log .info{color:var(--purple)}
+
+  /* ---------- código + copiar ---------- */
+  .code-block{position:relative; margin-top:14px}
+  .code-block pre{background:#05080d; border:1px solid var(--line); border-radius:10px;
+                  padding:18px 20px; font-size:12.5px; line-height:1.8; overflow-x:auto}
+  .code-block .hl{color:var(--green)} .code-block .cm{color:var(--dim)}
+  .copy{position:absolute; top:10px; right:10px; cursor:pointer; background:var(--panel);
+        border:1px solid var(--line); color:var(--dim); border-radius:6px; padding:5px 12px;
+        font-family:inherit; font-size:11px; transition:color .15s, border-color .15s}
+  .copy:hover{color:var(--green); border-color:rgba(0,255,156,.5)}
+
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{text-align:left; padding:12px 14px; border-bottom:1px solid var(--line)}
+  th{color:var(--purple); font-weight:600; letter-spacing:.08em; font-size:12px; text-transform:uppercase}
+  td:first-child{color:var(--green)}
+
+  .disclaimer{margin-top:64px; border:1px dashed rgba(255,92,122,.4); border-radius:12px;
+              padding:18px 22px; font-size:12px; color:var(--dim); line-height:1.7}
+  .disclaimer b{color:var(--red)}
+  footer{margin-top:48px; text-align:center; color:var(--dim); font-size:12px; line-height:2}
+  footer a{color:var(--green); text-decoration:none}
+  footer a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="logo">⚡</div>
+    <h1>KAHOOT TOOLKIT</h1>
+    <div class="tag">flood · answer bot · scanner — via WebSocket, sem selenium</div>
+    <div class="badges">
+      <span class="badge">python <b>3.9+</b></span>
+      <span class="badge">deps <b>2</b></span>
+      <span class="badge">license <b>MIT</b></span>
+      <span class="badge">protocol <b>cometd/ws</b></span>
+    </div>
+    <div class="term">
+      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+      <div class="term-body" id="termBody"></div>
+    </div>
+  </header>
+
+  <!-- PAINEL DE CONTROLE -->
+  <section class="sec">
+    <h2>// painel de controle</h2>
+    <div class="sub">digita o PIN, escolhe o modo e manda ver — sem tocar em código</div>
+
+    <div class="panel">
+      <div class="panel-grid">
+        <div class="field">
+          <label for="inPin">PIN do jogo</label>
+          <input id="inPin" type="text" inputmode="numeric" placeholder="ex.: 1234567" maxlength="7">
+        </div>
+        <div class="field">
+          <label for="inMode">modo</label>
+          <select id="inMode">
+            <option value="flood">🌊 flood — encher o lobby</option>
+            <option value="answer">🎯 answer — responder certo</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="inBots">nº de bots</label>
+          <input id="inBots" type="number" min="1" max="100" value="5">
+        </div>
+        <div class="field">
+          <label for="inPrefix">prefixo do nome</label>
+          <input id="inPrefix" type="text" value="bot" maxlength="12">
+        </div>
+        <div class="field" id="fieldDelay">
+          <label for="inDelay">atraso (s, answer)</label>
+          <input id="inDelay" type="number" min="0" max="10" step="0.5" value="0">
+        </div>
+      </div>
+
+      <div class="panel-actions">
+        <button class="btn primary" id="btnRun">▶ rodar no navegador</button>
+        <button class="btn" id="btnCopy">copiar comando CLI</button>
+        <button class="btn" id="btnStop" disabled>■ parar</button>
+      </div>
+
+      <div class="cmd-preview" id="cmdPreview"></div>
+      <div class="status-line" id="statusLine"></div>
+      <div class="log" id="botLog"></div>
+    </div>
+  </section>
+
+  <!-- FERRAMENTAS -->
+  <section class="sec">
+    <h2>// ferramentas</h2>
+    <div class="sub">uma CLI, três poderes — tudo falando o protocolo nativo do Kahoot</div>
+    <div class="grid">
+      <div class="card">
+        <div class="icon">🌊</div>
+        <h3>flood</h3>
+        <p>Enche o lobby com dezenas de bots via WebSocket puro. Sem navegador, sem Selenium — só conexões leves e heartbeat.</p>
+        <code>python3 kahoot.py flood 1234567 --bots 50</code>
+      </div>
+      <div class="card">
+        <div class="icon">🎯</div>
+        <h3>answer</h3>
+        <p>Entra na partida, lê a flag <b>correct</b> que o servidor envia junto da questão e responde antes do tempo acabar.</p>
+        <code>python3 kahoot.py answer 1234567 --bots 3 --delay 1.5</code>
+      </div>
+      <div class="card">
+        <div class="icon">📡</div>
+        <h3>scan</h3>
+        <p>Varre faixas de PINs e detecta jogos abertos com requisições paralelas no endpoint de sessão.</p>
+        <code>python3 kahoot.py scan --start 100000 --end 200000</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMO USAR -->
+  <section class="sec">
+    <h2>// como usar</h2>
+    <div class="sub">clone, instale 2 dependências, manda ver</div>
+    <div class="code-block">
+      <button class="copy" data-target="b1">copiar</button>
+      <pre id="b1"><span class="cm"># 1. clone</span>
+git clone https://github.com/<span class="hl">SEU_USER</span>/kahoot-toolkit
+cd kahoot-toolkit
+
+<span class="cm"># 2. dependências</span>
+pip install -r requirements.txt
+
+<span class="cm"># 3. use (ou usa o painel lá em cima 👆)</span>
+python3 kahoot.py <span class="hl">flood</span> 1234567 --bots 50</pre>
+    </div>
+  </section>
+
+  <!-- REFERÊNCIA -->
+  <section class="sec">
+    <h2>// comandos</h2>
+    <div class="sub">referência rápida da CLI</div>
+    <table>
+      <tr><th>comando</th><th>o que faz</th></tr>
+      <tr><td>flood &lt;pin&gt; --bots N</td><td>entra com N bots no lobby e mantém conectados</td></tr>
+      <tr><td>answer &lt;pin&gt; --delay X</td><td>responde todas as questões corretamente (atraso opcional p/ parecer humano)</td></tr>
+      <tr><td>answer &lt;pin&gt; --guess</td><td>chuta resposta se a flag correct não vier</td></tr>
+      <tr><td>scan --start A --end B</td><td>procura jogos abertos na faixa de PINs</td></tr>
+      <tr><td>info &lt;pin&gt;</td><td>checa se um PIN está aberto e mostra o gameserver</td></tr>
+    </table>
+  </section>
+
+  <div class="disclaimer">
+    <b>uso educacional.</b> Este projeto é uma demonstração de engenharia reversa do protocolo
+    CometD/WebSocket do Kahoot. Use apenas em partidas que você mesmo hospeda ou com autorização
+    explícita do host. Flood em jogos alheios viola os termos de serviço da Kahoot e pode levar a
+    bloqueio de IP/conta. Você assume toda a responsabilidade pelo uso.
+  </div>
+
+  <footer>
+    feito com ⚡ por <a href="https://github.com/SEU_USER">SEU_USER</a> · MIT · não afiliado à Kahoot!<br>
+    ⭐ dá uma estrela no repo se isso te ajudou
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   KAHOOT TOOLKIT — painel + bot no navegador (protocolo cometd)
+   ============================================================ */
+
+// ---------- helpers de UI ----------
+const $ = id => document.getElementById(id);
+const logBox = $('botLog');
+const statusLine = $('statusLine');
+let joined = 0, requested = 0, stopping = false;
+let activeSockets = [];
+
+function log(msg, cls = '') {
+  logBox.style.display = 'block';
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  logBox.appendChild(line);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+function status(msg, cls = '') {
+  statusLine.innerHTML = msg + (cls ? ` <span class="warn">${cls}</span>` : '');
+}
+
+function buildCommand() {
+  const pin = $('inPin').value.trim();
+  const mode = $('inMode').value;
+  const n = $('inBots').value || '1';
+  const prefix = $('inPrefix').value.trim() || 'bot';
+  const delay = parseFloat($('inDelay').value) || 0;
+  let cmd = `python3 kahoot.py ${mode} ${pin}`;
+  if (mode === 'flood') {
+    cmd += ` --bots ${n} --prefix ${prefix}`;
+  } else {
+    if (parseInt(n, 10) > 1) cmd += ` --bots ${n}`;
+    if (delay > 0) cmd += ` --delay ${delay}`;
+    cmd += ` --prefix ${prefix}`;
+  }
+  return cmd;
+}
+
+function updatePreview() {
+  const pin = $('inPin').value.trim();
+  if (!/^\d{6,7}$/.test(pin)) { $('cmdPreview').style.display = 'none'; return; }
+  const pre = $('cmdPreview');
+  pre.textContent = '$ ' + buildCommand();
+  pre.style.display = 'block';
+}
+
+$('inPin').addEventListener('input', updatePreview);
+$('inMode').addEventListener('change', () => {
+  $('fieldDelay').style.display = $('inMode').value === 'answer' ? 'block' : 'none';
+  updatePreview();
+});
+['inBots','inPrefix','inDelay'].forEach(id => $(id).addEventListener('input', updatePreview));
+
+$('btnCopy').addEventListener('click', () => {
+  const pin = $('inPin').value.trim();
+  if (!/^\d{6,7}$/.test(pin)) { status('digita um PIN válido (6–7 dígitos) primeiro', '⚠'); return; }
+  navigator.clipboard.writeText(buildCommand()).then(() => {
+    status('comando copiado ✔', '');
+    updatePreview();
+  });
+});
+
+// ---------- bot em JS (protocolo real do Kahoot) ----------
+function solveChallenge(challenge) {
+  // o challenge termina com decode.call(this,'msg') e o eval retorna o token decriptado
+  const comet = eval(challenge);
+  if (typeof comet !== 'string' || comet.length < 20) throw new Error('challenge não resolvido');
+  return comet;
+}
+
+function spawnBot(pin, name, mode, delaySec, done) {
+  const sockets = activeSockets;
+  let msgId = 1, ack = 1, clientId = null, closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    const i = sockets.indexOf(ws);
+    if (i > -1) sockets.splice(i, 1);
+    try { ws.close(); } catch {}
+    done();
+  };
+
+  let ws;
+  fetch(`https://kahoot.it/reserve/session/${pin}/?${Date.now()}`)
+    .then(r => {
+      if (!r.ok) throw new Error(r.status === 404 ? 'jogo não encontrado (PIN errado?)' : 'HTTP ' + r.status);
+      const token = r.headers.get('x-kahoot-session-token');
+      if (!token) throw new Error('token bloqueado pelo CORS — usa o botão "copiar comando CLI"');
+      return r.json().then(b => ({ token, challenge: b.challenge, server: r.headers.get('x-kahoot-gameserver') || 'https://play.kahoot.it' }));
+    })
+    .then(({ token, challenge, server }) => {
+      const comet = solveChallenge(challenge);
+      const host = server.replace('https://', 'wss://');
+      ws = new WebSocket(`${host}/cometd/${pin}/${encodeURIComponent(comet)}`);
+      sockets.push(ws);
+
+      const send = obj => { if (!closed) try { ws.send(JSON.stringify([obj])); } catch {} };
+
+      ws.onopen = () => {
+        send({
+          advice: { interval: 0, timeout: 60000 },
+          channel: '/meta/handshake',
+          ext: { ack: true, timesync: { l: 0, o: 0, tc: Date.now() } },
+          id: String(msgId++), minimumVersion: '1.0',
+          supportedConnectionTypes: ['websocket'], version: '1.0'
+        });
+      };
+
+      ws.onmessage = ev => {
+        let msgs; try { msgs = JSON.parse(ev.data); } catch { return; }
+        for (const m of msgs) {
+          if (m.channel === '/meta/handshake' && m.successful) {
+            clientId = m.clientId;
+            ['/service/controller', '/service/player', '/service/status'].forEach(ch =>
+              send({ channel: '/meta/subscribe', clientId, subscription: ch, id: String(msgId++), ext: { ack: true } }));
+            send({ channel: '/meta/connect', clientId, connectionType: 'websocket', id: String(msgId++),
+                   ext: { ack: ack++, timesync: { l: 0, o: 0, tc: Date.now() } } });
+            send({ channel: '/service/controller', clientId,
+                   data: { gameid: pin, type: 'message', host: 'kahoot.it', id: 45,
+                           content: JSON.stringify({ type: 'login', name, gameid: pin,
+                             content: { device: { userAgent: navigator.userAgent,
+                                                  screen: { width: 1920, height: 1080 } } } }) },
+                   id: String(msgId++), ext: { ack: true } });
+          }
+          else if (m.channel === '/meta/connect' && m.successful) {
+            // heartbeat: responde ao connect anterior com um novo
+            send({ channel: '/meta/connect', clientId, connectionType: 'websocket', id: String(msgId++),
+                   ext: { ack: ack++, timesync: { l: 0, o: 0, tc: Date.now() } } });
+          }
+          else if (m.channel === '/service/player' || m.channel === '/service/controller') {
+            let content = {};
+            try { content = JSON.parse((m.data || {}).content || '{}'); } catch {}
+            if (content.type === 'loginResponse') {
+              if (content.error) {
+                log(`✖ ${name}: login recusado (${content.description || content.error})`, 'err');
+                cleanup();
+              } else {
+                send({ channel: '/service/controller', clientId,
+                       data: { gameid: pin, type: 'message', host: 'kahoot.it', id: 16,
+                               content: JSON.stringify({ usingNamerator: false }) },
+                       id: String(msgId++), ext: { ack: true } });
+                joined++;
+                status(`solicitados <b>${requested}</b> · no lobby <b>${joined}</b>`);
+                log(`✔ ${name}: no lobby`, 'ok');
+              }
+            }
+            else if (mode === 'answer') {
+              if (content.type === 'startQuiz') {
+                log(`🎮 ${name}: quiz "${content.quizName}" (${content.numberOfQuestions} questões)`, 'info');
+              }
+              else if (['quiz', 'multiple_select_quiz', 'true_false'].includes(content.type)) {
+                const choices = content.choices || [];
+                const correct = choices.map((c, i) => c.correct ? i : -1).filter(i => i >= 0);
+                if (correct.length) {
+                  const qi = content.questionIndex ?? content.gameBlockIndex;
+                  const wait = (parseFloat(delaySec) || 0) * 1000;
+                  setTimeout(() => {
+                    if (content.type === 'multiple_select_quiz') {
+                      send({ channel: '/service/controller', clientId,
+                             data: { gameid: pin, type: 'message', host: 'kahoot.it', id: 6,
+                                     content: JSON.stringify({ type: 'multiple_select_quiz', choice: correct, questionIndex: qi }) },
+                             id: String(msgId++), ext: { ack: true } });
+                    } else {
+                      send({ channel: '/service/controller', clientId,
+                             data: { gameid: pin, type: 'message', host: 'kahoot.it', id: 45,
+                                     content: JSON.stringify({ choice: correct[0], questionIndex: qi }) },
+                             id: String(msgId++), ext: { ack: true } });
+                    }
+                    log(`✔ ${name}: questão ${qi} → ${correct.join(',')}`, 'ok');
+                  }, wait);
+                }
+              }
+              else if (content.type === 'gameOver') {
+                log(`🏁 ${name}: fim de jogo — ${content.totalScore} pts`, 'info');
+                cleanup();
+              }
+            }
+          }
+        }
+      };
+      ws.onerror = () => {
+        log(`✖ ${name}: falha de conexão (CORS/origem pode bloquear no navegador — usa o comando CLI)`, 'err');
+        cleanup();
+      };
+      ws.onclose = cleanup;
+    })
+    .catch(err => { log(`✖ ${name}: ${err.message}`, 'err'); done(); });
+}
+
+// ---------- rodar / parar ----------
+$('btnRun').addEventListener('click', () => {
+  const pin = $('inPin').value.trim();
+  if (!/^\d{6,7}$/.test(pin)) { status('digita um PIN válido (6–7 dígitos) primeiro', '⚠'); return; }
+
+  const mode = $('inMode').value;
+  let n = parseInt($('inBots').value, 10) || 1;
+  const prefix = $('inPrefix').value.trim() || 'bot';
+  const delay = parseFloat($('inDelay').value) || 0;
+  if (n > 20) { status('no navegador o limite é 20 bots (rate-limit). Pra mais, usa o CLI', '⚠'); n = 20; }
+  if (n < 1) n = 1;
+
+  stopping = false; joined = 0; requested = n;
+  logBox.innerHTML = '';
+  status(`solicitados <b>${requested}</b> · no lobby <b>0</b>`);
+  $('btnRun').disabled = true; $('btnStop').disabled = false;
+
+  let sent = 0;
+  const next = () => {
+    if (stopping) { finish(); return; }
+    if (sent >= n) return;
+    const nick = `${prefix}${Math.floor(100 + Math.random() * 900)}`;
+    sent++;
+    spawnBot(pin, nick, mode, delay, () => { if (!stopping && sent >= n) finish(); });
+    setTimeout(next, 250);   // espaça joins pra evitar rate-limit
+  };
+  const finish = () => { $('btnRun').disabled = false; $('btnStop').disabled = true; };
+  next();
+});
+
+$('btnStop').addEventListener('click', () => {
+  stopping = true;
+  activeSockets.forEach(ws => { try { ws.close(); } catch {} });
+  activeSockets = [];
+  status('parado — bots desconectados', '■');
+  $('btnRun').disabled = false; $('btnStop').disabled = true;
+});
+
+// ---------- terminal animado ----------
+const lines = [
+  { t: '$ ', c: 'python3 kahoot.py flood 1234567 --bots 50', d: false },
+  { t: '', c: '[+] flood: 50 bots -> PIN 1234567', d: false },
+  { t: '', c: '[bot4821] no lobby ✔', d: true },
+  { t: '', c: '[bot1304] no lobby ✔', d: true },
+  { t: '', c: '[bot7790] no lobby ✔', d: true },
+  { t: '', c: 'host: "gente, quem são esses 50 bots?"', d: true },
+];
+const termBody = $('termBody');
+let li = 0;
+(function type() {
+  if (li >= lines.length) return;
+  const line = lines[li];
+  const span = document.createElement('span');
+  if (line.t) { const pr = document.createElement('span'); pr.className = 'p'; pr.textContent = line.t; span.appendChild(pr); }
+  const cmd = document.createElement('span'); cmd.className = 'c'; cmd.textContent = line.c;
+  span.appendChild(cmd);
+  if (line.d) span.className = 'd';
+  termBody.appendChild(span);
+  termBody.appendChild(document.createElement('br'));
+  li++;
+  setTimeout(type, line.d ? 180 : 320);
+})();
+
+// ---------- copiar blocos ----------
+document.querySelectorAll('.copy').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const pre = document.getElementById(btn.dataset.target);
+    const clean = pre.innerText.replace(/^#.*$/gm, '').replace(/^\s+$/gm, '').trim();
+    navigator.clipboard.writeText(clean).then(() => {
+      btn.textContent = 'copiado ✓';
+      setTimeout(() => btn.textContent = 'copiar', 1500);
+    });
+  });
+});
+</script>
+</body>
+</html>
