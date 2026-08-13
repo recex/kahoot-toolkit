@@ -11,8 +11,9 @@ Uso:
   python3 kahoot.py flood 1234567 --bots 50
   python3 kahoot.py answer 1234567 --bots 3 --delay 1.5 --prefix ace
   python3 kahoot.py scan --start 100000 --end 200000 --threads 200
+  python3 kahoot.py info 1234567
 
-Deps: pip install -r requirements.txt
+Deps: pip install -r requirements.txt  (requests, websocket-client)
 """
 import argparse
 import base64
@@ -68,40 +69,39 @@ def _safe_eval(expr):
 
 
 def solve_challenge(encrypted_token, challenge):
-    """Passo 2: decripta o token. Tenta o formato novo (chave r=) e o antigo (offset)."""
+    """Passo 2: decripta o session token -> comet token.
+
+    Formato atual do challenge:
+      decode.call(this, '<message>'); ... var offset = <expr>; ...
+      return _.replace(message, /./g, function(char, position) {
+        return String.fromCharCode((((char.charCodeAt(0)*position)+ offset) % 77) + 48);
+      });
+
+    A função decode gera uma CHAVE a partir da message; essa chave é XORada
+    com o TOKEN do header (x-kahoot-session-token) após base64-decode.
+    """
     m = re.search(r"decode\.call\(this,\s*'([^']+)'", challenge)
     if not m:
-        raise ValueError("message não encontrado no challenge")
+        raise ValueError("'message' não encontrado no challenge")
     message = m.group(1)
 
-    m = re.search(r'var r\s*=\s*"([^"]+)"', challenge)
-    key_str = m.group(1) if m else None
-
     m = re.search(r"offset\s*=\s*(.*?);", re.sub(r"\s+", " ", challenge))
-    offset = _safe_eval(m.group(1)) if m else None
+    if not m:
+        raise ValueError("offset não encontrado no challenge")
+    offset = _safe_eval(m.group(1))
 
-    candidates = []
-    if key_str:  # formato novo: XOR direto com a string-chave
-        try:
-            candidates.append("".join(
-                chr(ord(c) ^ ord(key_str[i % len(key_str)]))
-                for i, c in enumerate(message)))
-        except Exception:
-            pass
-    if offset is not None:  # formato antigo: base64 + chave derivada
-        try:
-            key = "".join(chr((ord(c) * i + offset) % 77 + 48)
-                          for i, c in enumerate(message))
-            raw = base64.b64decode(message).decode("utf-8")
-            candidates.append("".join(
-                chr(ord(c) ^ ord(key[i % len(key)])) for i, c in enumerate(raw)))
-        except Exception:
-            pass
+    # mesma transformação do JS do Kahoot: gera a chave a partir da message
+    key = "".join(chr((ord(c) * i + offset) % 77 + 48)
+                  for i, c in enumerate(message))
 
-    for t in candidates:
-        if re.fullmatch(r"[A-Za-z0-9_\-]{20,}", t):
-            return urllib.parse.quote(t, safe="")
-    raise ValueError("falha ao decriptar token — Kahoot mudou o challenge")
+    # token do HEADER decodificado + XOR com a chave
+    raw = base64.b64decode(encrypted_token).decode("utf-8")
+    token = "".join(chr(ord(c) ^ ord(key[i % len(key)]))
+                    for i, c in enumerate(raw))
+
+    if len(token) < 20 or any(ord(c) < 32 or ord(c) > 126 for c in token):
+        raise ValueError("token decriptado parece inválido — Kahoot mudou o challenge")
+    return urllib.parse.quote(token, safe="")
 
 
 # ---------------------------------------------------------------------------
