@@ -33,6 +33,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36")
 
 LOCK = threading.Lock()
+DEBUG = False
 BANNER = r"""
  ██╗  ██╗ █████╗ ██╗  ██╗ ██████╗  ██████╗ ████████╗    ████████╗ ██████╗  ██████╗ ██╗
  ██║ ██╔╝██╔══██╗██║  ██║██╔═══██╗██╔═══██╗╚══██╔══╝    ╚══██╔══╝██╔═══██╗██╔═══██╗██║
@@ -68,6 +69,37 @@ def _safe_eval(expr):
     if not expr:
         raise ValueError("offset vazio/inválido no challenge")
     return eval(expr, {"__builtins__": {}}, {})
+
+
+# ---------------------------------------------------------------------------
+# Gabarito externo (via API do John Weeky — mesmo mecanismo do KaHoax)
+# ---------------------------------------------------------------------------
+
+GABARITO_API = "https://damp-leaf-16aa.johnwee.workers.dev/api-proxy/{qid}"
+
+
+def fetch_gabarito(quiz_id):
+    """Baixa o gabarito do quiz pelo Quiz ID.
+
+    Retorna lista de dicts: {type, answers: [indices corretos]} na ordem das
+    questões, igual ao KaHoax (a resposta correta é onde choice.correct == True).
+    """
+    url = GABARITO_API.format(qid=urllib.parse.quote(str(quiz_id), safe=""))
+    r = requests.get(url, headers={"User-Agent": UA}, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+    questions = []
+    for q in data.get("questions", []):
+        qtype = q.get("type", "quiz")
+        answers = []
+        if qtype in ("quiz", "multiple_select_quiz", "true_false"):
+            for i, ch in enumerate(q.get("choices") or []):
+                if ch.get("correct"):
+                    answers.append(i)
+        elif qtype == "open_ended":
+            answers = [ch.get("answer") for ch in (q.get("choices") or [])]
+        questions.append({"type": qtype, "answers": answers})
+    return questions
 
 
 def solve_challenge(encrypted_token, challenge):
@@ -112,7 +144,7 @@ def solve_challenge(encrypted_token, challenge):
 
 class KahootBot:
     def __init__(self, pin, nick, comet_token, ws_host,
-                 answer=False, delay=0.0, guess=False):
+                 answer=False, delay=0.0, guess=False, gabarito=None):
         self.pin = str(pin)
         self.nick = nick
         self.comet_token = comet_token
@@ -120,6 +152,7 @@ class KahootBot:
         self.answer = answer          # modo answer bot
         self.delay = delay            # atraso aleatório antes de responder
         self.guess = guess            # chuta se não achar a correta
+        self.gabarito = gabarito      # lista de {type, answers} por questão (ou None)
         self.client_id = None
         self.msg_id = 1
         self.ack = 1
@@ -209,14 +242,30 @@ class KahootBot:
     def answer_question(self, content: dict):
         qtype = content.get("type", "quiz")
         qi = content.get("questionIndex", content.get("gameBlockIndex"))
-        choices = content.get("choices") or []
-        correct = [i for i, c in enumerate(choices) if c.get("correct")]
+
+        # Fonte das respostas: gabarito externo (prioridade) > flag do servidor > chute
+        correct = None
+        if self.gabarito is not None:
+            if 0 <= qi < len(self.gabarito):
+                answers = self.gabarito[qi].get("answers") or []
+                if answers:
+                    correct = answers
+                    log(self.nick, f"🎯 questão {qi}: resposta do GABARITO")
+                else:
+                    log(self.nick, f"[?] questão {qi}: sem resposta no gabarito")
+            else:
+                log(self.nick, f"[?] questão {qi}: fora do índice do gabarito")
+
+        if correct is None:
+            choices = content.get("choices") or []
+            correct = [i for i, c in enumerate(choices) if c.get("correct")]
 
         if not correct:
             if self.guess:
                 correct = [random.randrange(content.get("numberOfChoices") or 4)]
+                log(self.nick, f"?? questão {qi}: chutando {correct}")
             else:
-                log(self.nick, f"[?] questão {qi}: sem flag correct — pulada")
+                log(self.nick, f"[?] questão {qi}: sem resposta — pulada")
                 return
 
         if self.delay:
@@ -253,13 +302,23 @@ class KahootBot:
     # ---- main loop ----
     def run(self):
         try:
+            if DEBUG:
+                log(self.nick, "conectando websocket...")
             self.ws = websocket.create_connection(
                 f"{self.ws_host}/cometd/{self.pin}/{self.comet_token}",
                 origin="https://kahoot.it", timeout=30)
+            if DEBUG:
+                log(self.nick, "websocket conectado")
             self.handshake()
+            if DEBUG:
+                log(self.nick, f"handshake ok — clientId={self.client_id}")
             for ch in ("/service/controller", "/service/player", "/service/status"):
                 self.subscribe(ch)
+            if DEBUG:
+                log(self.nick, "subscriptions ok")
             self.heartbeat()
+            if DEBUG:
+                log(self.nick, "login enviado")
             self.login()
 
             while self.running:
@@ -272,6 +331,8 @@ class KahootBot:
                     break
                 for m in messages:
                     ch = m.get("channel")
+                    if DEBUG:
+                        log(self.nick, f"<- {json.dumps(m)[:220]}")
                     if ch == "/meta/connect":
                         if m.get("successful"):
                             self.heartbeat()
@@ -293,12 +354,12 @@ class KahootBot:
                     pass
 
 
-def spawn(pin, nick, answer, delay, guess):
+def spawn(pin, nick, answer, delay, guess, gabarito=None):
     try:
         token, challenge, server = get_session(pin)
         comet = solve_challenge(token, challenge)
         host = server.replace("https://", "wss://")
-        KahootBot(pin, nick, comet, host, answer, delay, guess).run()
+        KahootBot(pin, nick, comet, host, answer, delay, guess, gabarito).run()
     except Exception as e:
         log(nick, f"[x] {e}")
 
@@ -328,10 +389,24 @@ def cmd_answer(args):
     print(BANNER)
     print(f"[+] answer bot: {args.bots} bot(s) -> PIN {args.pin}"
           f"{' (modo chute)' if args.guess else ''}\n")
+
+    gabarito = None
+    if args.quiz:
+        print(f"[+] baixando gabarito do Quiz ID {args.quiz} ...")
+        try:
+            gabarito = fetch_gabarito(args.quiz)
+            if gabarito:
+                print(f"[+] gabarito ok — {len(gabarito)} questão(ões) carregada(s)\n")
+            else:
+                print("[-] gabarito vazio — vou tentar responder pela flag do servidor\n")
+        except Exception as e:
+            print(f"[-] não consegui baixar o gabarito: {e}")
+            print("    vou tentar responder pela flag do servidor\n")
+
     for i in range(args.bots):
         nick = f"{args.prefix}{random.randint(100, 999)}"
         threading.Thread(target=spawn,
-                         args=(args.pin, nick, True, args.delay, args.guess),
+                         args=(args.pin, nick, True, args.delay, args.guess, gabarito),
                          daemon=True).start()
         time.sleep(0.2)
     try:
@@ -386,6 +461,8 @@ def main():
                "  python3 kahoot.py answer 1234567 --bots 3 --delay 1.5\n"
                "  python3 kahoot.py scan --start 100000 --end 200000\n"
                "  python3 kahoot.py info 1234567")
+    p.add_argument("--debug", action="store_true",
+                   help="mostra cada mensagem WebSocket (diagnóstico)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     f = sub.add_parser("flood", help="enche o lobby de bots")
@@ -402,6 +479,8 @@ def main():
                    help="atraso aleatório (s) antes de responder")
     a.add_argument("--guess", action="store_true",
                    help="chutar se a correta não for encontrada")
+    a.add_argument("--quiz", default=None,
+                   help="Quiz ID (UUID) pra baixar o gabarito e responder sem depender da flag do servidor")
     a.set_defaults(fn=cmd_answer)
 
     s = sub.add_parser("scan", help="procura jogos abertos por PIN")
@@ -415,6 +494,8 @@ def main():
     i.set_defaults(fn=cmd_info)
 
     args = p.parse_args()
+    global DEBUG
+    DEBUG = args.debug
     args.fn(args)
 
 
