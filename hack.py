@@ -8,10 +8,10 @@ KAHOOT TOOLKIT — suite de bots pra Kahoot
   info   <PIN>   → checa se o jogo existe
 
 Uso:
-  python3 kahoot.py flood 1234567 --bots 50
-  python3 kahoot.py answer 1234567 --bots 3 --delay 1.5 --prefix ace
-  python3 kahoot.py scan --start 100000 --end 200000 --threads 200
-  python3 kahoot.py info 1234567
+  python3 hack.py flood 1234567 --bots 50
+  python3 hack.py answer 1234567 --bots 3 --delay 1.5 --prefix ace
+  python3 hack.py scan --start 100000 --end 200000 --threads 200
+  python3 hack.py info 1234567
 
 Deps: pip install -r requirements.txt  (requests, websocket-client)
 """
@@ -453,14 +453,14 @@ def cmd_info(args):
 
 def main():
     p = argparse.ArgumentParser(
-        prog="kahoot.py",
+        prog="hack.py",
         description="KAHOOT TOOLKIT — flood de lobby, answer bot e scanner",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Exemplos:\n"
-               "  python3 kahoot.py flood 1234567 --bots 50\n"
-               "  python3 kahoot.py answer 1234567 --bots 3 --delay 1.5\n"
-               "  python3 kahoot.py scan --start 100000 --end 200000\n"
-               "  python3 kahoot.py info 1234567")
+               "  python3 hack.py flood 1234567 --bots 50\n"
+               "  python3 hack.py answer 1234567 --bots 3 --delay 1.5\n"
+               "  python3 hack.py scan --start 100000 --end 200000\n"
+               "  python3 hack.py info 1234567")
     p.add_argument("--debug", action="store_true",
                    help="mostra cada mensagem WebSocket (diagnóstico)")
     sub = p.add_subparsers(dest="cmd", required=True)

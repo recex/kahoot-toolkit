@@ -199,19 +199,19 @@
         <div class="icon">🌊</div>
         <h3>flood</h3>
         <p>Enche o lobby com dezenas de bots via WebSocket puro. Sem navegador, sem Selenium — só conexões leves e heartbeat.</p>
-        <code>python3 kahoot.py flood 1234567 --bots 50</code>
+        <code>python3 hack.py flood 1234567 --bots 50</code>
       </div>
       <div class="card">
         <div class="icon">🎯</div>
         <h3>answer</h3>
         <p>Entra na partida, lê a flag <b>correct</b> que o servidor envia junto da questão e responde antes do tempo acabar.</p>
-        <code>python3 kahoot.py answer 1234567 --bots 3 --delay 1.5</code>
+        <code>python3 hack.py answer 1234567 --bots 3 --delay 1.5</code>
       </div>
       <div class="card">
         <div class="icon">📡</div>
         <h3>scan</h3>
         <p>Varre faixas de PINs e detecta jogos abertos com requisições paralelas no endpoint de sessão.</p>
-        <code>python3 kahoot.py scan --start 100000 --end 200000</code>
+        <code>python3 hack.py scan --start 100000 --end 200000</code>
       </div>
     </div>
   </section>
@@ -230,7 +230,7 @@ cd kahoot-toolkit
 pip install -r requirements.txt
 
 <span class="cm"># 3. use (ou usa o painel lá em cima 👆)</span>
-python3 kahoot.py <span class="hl">flood</span> 1234567 --bots 50</pre>
+python3 hack.py <span class="hl">flood</span> 1234567 --bots 50</pre>
     </div>
   </section>
 
@@ -291,7 +291,7 @@ function buildCommand() {
   const n = $('inBots').value || '1';
   const prefix = $('inPrefix').value.trim() || 'bot';
   const delay = parseFloat($('inDelay').value) || 0;
-  let cmd = `python3 kahoot.py ${mode} ${pin}`;
+  let cmd = `python3 hack.py ${mode} ${pin}`;
   if (mode === 'flood') {
     cmd += ` --bots ${n} --prefix ${prefix}`;
   } else {
@@ -335,7 +335,7 @@ function safeEval(expr) {
 }
 
 function solveChallenge(challenge, sessionToken) {
-  // mesma lógica do kahoot.py:
+  // mesma lógica do hack.py:
   //   1. extrai a 'message' e o offset do challenge
   //   2. gera a chave (máscara) a partir da message
   //   3. base64-decoda o token do HEADER (x-kahoot-session-token) e aplica XOR
@@ -525,7 +525,7 @@ $('btnStop').addEventListener('click', () => {
 
 // ---------- terminal animado ----------
 const lines = [
-  { t: '$ ', c: 'python3 kahoot.py flood 1234567 --bots 50', d: false },
+  { t: '$ ', c: 'python3 hack.py flood 1234567 --bots 50', d: false },
   { t: '', c: '[+] flood: 50 bots -> PIN 1234567', d: false },
   { t: '', c: '[bot4821] no lobby ✔', d: true },
   { t: '', c: '[bot1304] no lobby ✔', d: true },
