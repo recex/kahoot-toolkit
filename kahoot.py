@@ -64,7 +64,9 @@ def get_session(pin):
 
 def _safe_eval(expr):
     """Avalia só aritmética simples do offset (nunca executa JS arbitrário)."""
-    expr = re.sub(r"[^0-9+\-*/().]", "", expr)
+    expr = re.sub(r"[^0-9+\-*/().]", "", expr).strip()
+    if not expr:
+        raise ValueError("offset vazio/inválido no challenge")
     return eval(expr, {"__builtins__": {}}, {})
 
 
@@ -283,10 +285,12 @@ class KahootBot:
         except Exception as e:
             log(self.nick, f"[x] {e}")
         finally:
-            try:
-                self.ws.close()
-            except Exception:
-                pass
+            ws = getattr(self, "ws", None)
+            if ws is not None:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
 
 
 def spawn(pin, nick, answer, delay, guess):

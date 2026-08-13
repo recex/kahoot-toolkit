@@ -327,10 +327,42 @@ $('btnCopy').addEventListener('click', () => {
 });
 
 // ---------- bot em JS (protocolo real do Kahoot) ----------
-function solveChallenge(challenge) {
-  // o challenge termina com decode.call(this,'msg') e o eval retorna o token decriptado
-  const comet = eval(challenge);
-  if (typeof comet !== 'string' || comet.length < 20) throw new Error('challenge não resolvido');
+function safeEval(expr) {
+  // avalia SÓ aritmética simples do offset (nunca executa JS arbitrário do servidor)
+  const clean = String(expr).replace(/[^0-9+\-*/(). ]/g, '').trim();
+  if (!clean) throw new Error('offset inválido no challenge');
+  return Function('"use strict"; return (' + clean + ');')();
+}
+
+function solveChallenge(challenge, sessionToken) {
+  // mesma lógica do kahoot.py:
+  //   1. extrai a 'message' e o offset do challenge
+  //   2. gera a chave (máscara) a partir da message
+  //   3. base64-decoda o token do HEADER (x-kahoot-session-token) e aplica XOR
+  let m = /decode\.call\(this,\s*'([^']+)'/.exec(challenge);
+  if (!m) throw new Error("'message' não encontrada no challenge");
+  const message = m[1];
+
+  m = /\boffset\s*=\s*([^;]+);/.exec(challenge.replace(/\s+/g, ' '));
+  if (!m) throw new Error("'offset' não encontrado no challenge");
+  const offset = safeEval(m[1]);
+
+  const key = [...message]
+    .map((c, i) => String.fromCharCode((((c.charCodeAt(0) * i) + offset) % 77) + 48))
+    .join('');
+
+  let raw;
+  try { raw = atob(sessionToken); }
+  catch { throw new Error('token de sessão inválido (base64)'); }
+
+  let comet = '';
+  for (let i = 0; i < raw.length; i++) {
+    comet += String.fromCharCode(raw.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+  }
+
+  if (comet.length < 20 || /[^\x20-\x7e]/.test(comet)) {
+    throw new Error('token decriptado inválido — Kahoot mudou o challenge');
+  }
   return comet;
 }
 
@@ -355,7 +387,7 @@ function spawnBot(pin, name, mode, delaySec, done) {
       return r.json().then(b => ({ token, challenge: b.challenge, server: r.headers.get('x-kahoot-gameserver') || 'https://play.kahoot.it' }));
     })
     .then(({ token, challenge, server }) => {
-      const comet = solveChallenge(challenge);
+      const comet = solveChallenge(challenge, token);
       const host = server.replace('https://', 'wss://');
       ws = new WebSocket(`${host}/cometd/${pin}/${encodeURIComponent(comet)}`);
       sockets.push(ws);
