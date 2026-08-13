@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-KAHOOT TOOLKIT — suite de bots pra Kahoot
-  flood  <PIN>   → enche o lobby de bots
-  answer <PIN>   → entra e responde as questões corretamente
-  scan   [range] → procura jogos abertos por PIN
-  info   <PIN>   → checa se o jogo existe
+KAHOOT TOOLKIT — suite de bots pra Kahoot (7 funções)
+
+  1. flood  <PIN>   → enche o lobby de bots
+  2. answer <PIN>   → entra e responde as questões corretamente
+  3. guess  <PIN>   → entra e chuta respostas aleatórias
+  4. spy    <PIN>   → observa a partida e loga as respostas corretas
+  5. scan   [range] → procura jogos abertos por PIN
+  6. info   <PIN>   → checa se o jogo existe
+  7. names  [n]     → gera nomes aleatórios de bot (offline)
 
 Uso:
   python3 kahoot.py flood 1234567 --bots 50
   python3 kahoot.py answer 1234567 --bots 3 --delay 1.5 --prefix ace
+  python3 kahoot.py guess 1234567 --bots 5
+  python3 kahoot.py spy 1234567 --nick espião
   python3 kahoot.py scan --start 100000 --end 200000 --threads 200
   python3 kahoot.py info 1234567
+  python3 kahoot.py names --count 20
 
 Deps: pip install -r requirements.txt  (requests, websocket-client)
 """
@@ -41,6 +48,14 @@ BANNER = r"""
  ██║  ██╗██║  ██║██║  ██║╚██████╔╝╚██████╔╝   ██║          ██║   ╚██████╔╝╚██████╔╝███████╗
  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝    ╚═╝          ╚═╝    ╚═════╝  ╚═════╝ ╚══════╝
 """
+
+# wordlists pro gerador de nomes (função 7)
+ADJ = ["ace", "ninja", "ghost", "turbo", "mega", "ultra", "hyper", "neon",
+       "cyber", "dark", "fast", "lucky", "mighty", "silent", "crazy", "frost",
+       "golden", "iron", "laser", "mad", "wild", "swift", "royal", "atomic"]
+NOUN = ["bot", "wolf", "falcon", "storm", "blade", "shadow", "dragon", "pixel",
+        "rider", "panda", "tiger", "viper", "comet", "hunter", "king", "ninja",
+        "pilot", "raven", "spark", "flash", "gamer", "snake", "eagle", "rocket"]
 
 
 def log(nick, msg):
@@ -110,16 +125,17 @@ def solve_challenge(encrypted_token, challenge):
 # Bot (Bayeux/CometD sobre WebSocket)
 # ---------------------------------------------------------------------------
 
+MODES = ("flood", "answer", "guess", "spy")
+
+
 class KahootBot:
-    def __init__(self, pin, nick, comet_token, ws_host,
-                 answer=False, delay=0.0, guess=False):
+    def __init__(self, pin, nick, comet_token, ws_host, mode="flood", delay=0.0):
         self.pin = str(pin)
         self.nick = nick
         self.comet_token = comet_token
         self.ws_host = ws_host
-        self.answer = answer          # modo answer bot
-        self.delay = delay            # atraso aleatório antes de responder
-        self.guess = guess            # chuta se não achar a correta
+        self.mode = mode            # flood | answer | guess | spy
+        self.delay = delay          # atraso aleatório antes de responder
         self.client_id = None
         self.msg_id = 1
         self.ack = 1
@@ -205,15 +221,29 @@ class KahootBot:
     def namerator_ack(self):
         self.controller({"usingNamerator": False}, data_id=16)
 
-    # ---- answer bot ----
-    def answer_question(self, content: dict):
+    # ---- lógica de questão (answer / guess / spy) ----
+    def on_question(self, content: dict):
         qtype = content.get("type", "quiz")
         qi = content.get("questionIndex", content.get("gameBlockIndex"))
         choices = content.get("choices") or []
         correct = [i for i, c in enumerate(choices) if c.get("correct")]
 
+        # spy: só observa, nunca responde
+        if self.mode == "spy":
+            question = (content.get("question")
+                        or content.get("questionText")
+                        or "(sem texto)")
+            log(self.nick, f"❓ questão {qi}: {question}")
+            if choices:
+                for i, c in enumerate(choices):
+                    mark = "✓" if c.get("correct") else " "
+                    log(self.nick, f"    [{mark}] {i} → {c.get('answer')}")
+            elif correct:
+                log(self.nick, f"    ✔ correta(s): {correct}")
+            return
+
         if not correct:
-            if self.guess:
+            if self.mode == "guess":
                 correct = [random.randrange(content.get("numberOfChoices") or 4)]
             else:
                 log(self.nick, f"[?] questão {qi}: sem flag correct — pulada")
@@ -227,7 +257,8 @@ class KahootBot:
                              "choice": correct, "questionIndex": qi}, data_id=6)
         else:
             self.controller({"choice": correct[0], "questionIndex": qi}, data_id=45)
-        log(self.nick, f"✔ questão {qi} -> {correct}")
+        verb = "chutou" if self.mode == "guess" else "respondeu"
+        log(self.nick, f"✔ questão {qi} -> {correct} ({verb})")
 
     def handle_event(self, content: dict):
         t = content.get("type")
@@ -238,13 +269,13 @@ class KahootBot:
             else:
                 self.namerator_ack()
                 log(self.nick, "no lobby ✔")
-        elif not self.answer:
+        elif self.mode == "flood":
             return
         elif t == "startQuiz":
             log(self.nick, f"🎮 quiz: {content.get('quizName')} "
                            f"({content.get('numberOfQuestions')} questões)")
         elif t in ("quiz", "multiple_select_quiz", "true_false"):
-            self.answer_question(content)
+            self.on_question(content)
         elif t == "gameOver":
             log(self.nick, f"🏁 fim — rank {content.get('rank')} / "
                            f"{content.get('totalScore')} pts")
@@ -293,18 +324,27 @@ class KahootBot:
                     pass
 
 
-def spawn(pin, nick, answer, delay, guess):
+def spawn(pin, nick, mode, delay):
     try:
         token, challenge, server = get_session(pin)
         comet = solve_challenge(token, challenge)
         host = server.replace("https://", "wss://")
-        KahootBot(pin, nick, comet, host, answer, delay, guess).run()
+        KahootBot(pin, nick, comet, host, mode, delay).run()
     except Exception as e:
         log(nick, f"[x] {e}")
 
 
+def hold_forever():
+    """Mantém o processo vivo até Ctrl+C (pros bots em thread)."""
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n[+] encerrando.")
+
+
 # ---------------------------------------------------------------------------
-# Comandos
+# Comandos (7)
 # ---------------------------------------------------------------------------
 
 def cmd_flood(args):
@@ -313,32 +353,42 @@ def cmd_flood(args):
     for i in range(args.bots):
         nick = f"{args.prefix}{random.randint(1000, 9999)}"
         threading.Thread(target=spawn,
-                         args=(args.pin, nick, False, 0.0, False),
+                         args=(args.pin, nick, "flood", 0.0),
                          daemon=True).start()
         time.sleep(0.15)
     print("[+] bots lançados. Ctrl+C pra encerrar.")
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\n[+] encerrando.")
+    hold_forever()
 
 
 def cmd_answer(args):
     print(BANNER)
     print(f"[+] answer bot: {args.bots} bot(s) -> PIN {args.pin}"
-          f"{' (modo chute)' if args.guess else ''}\n")
+          f"{' (atraso ' + str(args.delay) + 's)' if args.delay else ''}\n")
     for i in range(args.bots):
         nick = f"{args.prefix}{random.randint(100, 999)}"
         threading.Thread(target=spawn,
-                         args=(args.pin, nick, True, args.delay, args.guess),
+                         args=(args.pin, nick, "answer", args.delay),
                          daemon=True).start()
         time.sleep(0.2)
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\n[+] encerrando.")
+    hold_forever()
+
+
+def cmd_guess(args):
+    print(BANNER)
+    print(f"[+] guess bot: {args.bots} bot(s) chutando -> PIN {args.pin}\n")
+    for i in range(args.bots):
+        nick = f"{args.prefix}{random.randint(100, 999)}"
+        threading.Thread(target=spawn,
+                         args=(args.pin, nick, "guess", args.delay),
+                         daemon=True).start()
+        time.sleep(0.2)
+    hold_forever()
+
+
+def cmd_spy(args):
+    print(BANNER)
+    print(f"[+] spy: observando PIN {args.pin} como '{args.nick}'\n")
+    spawn(args.pin, args.nick, "spy", 0.0)
 
 
 def cmd_scan(args):
@@ -376,16 +426,28 @@ def cmd_info(args):
         print(f"[-] PIN {args.pin} não encontrado ou erro: {e}")
 
 
+def cmd_names(args):
+    print(BANNER)
+    print(f"[+] {args.count} nome(s) gerado(s):\n")
+    for _ in range(args.count):
+        n = f"{args.prefix}{random.choice(ADJ)}{random.choice(NOUN)}{random.randint(10, 99)}"
+        print(f"  {n}")
+
+
 def main():
     p = argparse.ArgumentParser(
         prog="kahoot.py",
-        description="KAHOOT TOOLKIT — flood de lobby, answer bot e scanner",
+        description="KAHOOT TOOLKIT — 7 funções: flood, answer, guess, spy, "
+                    "scan, info e names",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Exemplos:\n"
                "  python3 kahoot.py flood 1234567 --bots 50\n"
                "  python3 kahoot.py answer 1234567 --bots 3 --delay 1.5\n"
+               "  python3 kahoot.py guess 1234567 --bots 5\n"
+               "  python3 kahoot.py spy 1234567 --nick espião\n"
                "  python3 kahoot.py scan --start 100000 --end 200000\n"
-               "  python3 kahoot.py info 1234567")
+               "  python3 kahoot.py info 1234567\n"
+               "  python3 kahoot.py names --count 20")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     f = sub.add_parser("flood", help="enche o lobby de bots")
@@ -400,9 +462,19 @@ def main():
     a.add_argument("--prefix", default="ace")
     a.add_argument("--delay", type=float, default=0.0,
                    help="atraso aleatório (s) antes de responder")
-    a.add_argument("--guess", action="store_true",
-                   help="chutar se a correta não for encontrada")
     a.set_defaults(fn=cmd_answer)
+
+    g = sub.add_parser("guess", help="chuta respostas aleatórias")
+    g.add_argument("pin", type=int)
+    g.add_argument("--bots", type=int, default=1)
+    g.add_argument("--prefix", default="lucky")
+    g.add_argument("--delay", type=float, default=0.0)
+    g.set_defaults(fn=cmd_guess)
+
+    sp = sub.add_parser("spy", help="observa a partida e loga as corretas")
+    sp.add_argument("pin", type=int)
+    sp.add_argument("--nick", default="spy")
+    sp.set_defaults(fn=cmd_spy)
 
     s = sub.add_parser("scan", help="procura jogos abertos por PIN")
     s.add_argument("--start", type=int, default=100000)
@@ -413,6 +485,11 @@ def main():
     i = sub.add_parser("info", help="checa se um PIN está aberto")
     i.add_argument("pin", type=int)
     i.set_defaults(fn=cmd_info)
+
+    n = sub.add_parser("names", help="gera nomes aleatórios de bot (offline)")
+    n.add_argument("--count", type=int, default=20)
+    n.add_argument("--prefix", default="")
+    n.set_defaults(fn=cmd_names)
 
     args = p.parse_args()
     args.fn(args)
